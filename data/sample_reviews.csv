@@ -1,0 +1,6 @@
+review_id,text,rating,date,source,url
+1,"The bruschetta was fresh and flavorful, loved the tomatoes and basil!",5,2025-05-12,Google,https://example.com/rev/1
+2,"Spaghetti carbonara was a bit too salty for my taste.",3,2024-11-22,Yelp,https://example.com/rev/2
+3,"Absolutely loved the Risotto ai Funghi, creamy and rich.",5,2025-01-08,Google,https://example.com/rev/3
+4,"Calamari fritti was crispy but slightly greasy.",4,2024-08-14,Tripadvisor,https://example.com/rev/4
+5,"Great vegetarian options; the Caprese salad was top-notch.",5,2025-03-03,Yelp,https://example.com/rev/5
