@@ -3,6 +3,13 @@ import pandas as pd
 from agentic_rag_system import AgenticRAGSystem
 import os
 from config import GOOGLE_API_KEY
+from typing import List, Tuple
+import numpy as np
+
+try:
+    from pypdf import PdfReader  # for PDF text extraction
+except Exception:
+    PdfReader = None  # type: ignore
 
 # Page configuration
 st.set_page_config(
@@ -108,7 +115,7 @@ def main():
         return
     
     # Main interface
-    tab1, tab2, tab3 = st.tabs(["🤖 Chat with Agent", "📊 Menu Analysis", "ℹ️ About"])
+    tab1, tab2, tab3, tab4 = st.tabs(["🤖 Chat with Agent", "📊 Menu Analysis", "ℹ️ About", "📄 Ask your PDF"]) 
     
     with tab1:
         st.subheader("💬 Ask the Agent")
@@ -173,6 +180,86 @@ def main():
         - "Compare the main courses and tell me which is most popular"
         - "I'm looking for a dessert that's not too sweet"
         """)
+
+    with tab4:
+        st.subheader("📄 Ask questions about your PDF")
+        st.markdown("Upload a PDF. We'll index it locally and retrieve the most relevant passages to answer your question.")
+
+        if "pdf_chunks" not in st.session_state:
+            st.session_state.pdf_chunks = []
+            st.session_state.pdf_embeddings = None
+
+        uploaded = st.file_uploader("Upload a PDF", type=["pdf"], accept_multiple_files=False)
+
+        def chunk_text(text: str, chunk_size: int = 1200, overlap: int = 200) -> List[str]:
+            chunks: List[str] = []
+            start = 0
+            while start < len(text):
+                end = min(len(text), start + chunk_size)
+                chunk = text[start:end]
+                chunks.append(chunk)
+                if end == len(text):
+                    break
+                start = max(end - overlap, 0)
+            return [c.strip() for c in chunks if c.strip()]
+
+        def embed_chunks(chunks: List[str]) -> np.ndarray:
+            from ragmenu.embeddings import Embedder
+            embedder = Embedder()
+            vectors = embedder.encode_docs(chunks)
+            return np.array(vectors, dtype=np.float32)
+
+        if uploaded is not None:
+            if PdfReader is None:
+                st.error("PDF support requires 'pypdf'. Install with: pip install pypdf")
+            else:
+                with st.spinner("Extracting text from PDF..."):
+                    try:
+                        reader = PdfReader(uploaded)
+                        pages = [p.extract_text() or "" for p in reader.pages]
+                        full_text = "\n\n".join(pages)
+                    except Exception as e:
+                        st.error(f"Failed to read PDF: {e}")
+                        full_text = ""
+                if full_text.strip():
+                    chunks = chunk_text(full_text)
+                    with st.spinner("Indexing PDF chunks..."):
+                        embeddings = embed_chunks(chunks)
+                        st.session_state.pdf_chunks = chunks
+                        st.session_state.pdf_embeddings = embeddings
+                    st.success(f"Indexed {len(chunks)} chunks from the uploaded PDF.")
+                else:
+                    st.warning("No extractable text found in the PDF.")
+
+        def search_chunks(query: str, top_k: int = 5) -> List[Tuple[int, float]]:
+            if not st.session_state.pdf_chunks or st.session_state.pdf_embeddings is None:
+                return []
+            from ragmenu.embeddings import Embedder
+            qv = np.array(Embedder().encode_queries([query])[0], dtype=np.float32)
+            docs = st.session_state.pdf_embeddings
+            sims = (docs @ qv)
+            top_idx = np.argsort(-sims)[:top_k]
+            return [(int(i), float(sims[int(i)])) for i in top_idx]
+
+        st.divider()
+        st.markdown("### 💬 Ask about the uploaded PDF")
+        q = st.text_input("Your question", placeholder="e.g., What are the main conclusions?")
+        if st.button("Answer from PDF", type="primary"):
+            if not st.session_state.pdf_chunks:
+                st.warning("Please upload a PDF first.")
+            elif not q.strip():
+                st.warning("Please enter a question.")
+            else:
+                with st.spinner("Retrieving relevant passages..."):
+                    results = search_chunks(q, top_k=5)
+                if not results:
+                    st.info("No results. Ensure a PDF is uploaded and contains extractable text.")
+                else:
+                    st.markdown("#### Top relevant excerpts")
+                    for rank, (idx, score) in enumerate(results, start=1):
+                        excerpt = st.session_state.pdf_chunks[idx]
+                        st.markdown(f"**{rank}. (score: {score:.3f})**\n\n{excerpt[:750]}{'…' if len(excerpt) > 750 else ''}")
+                    st.caption("Context retrieved using semantic search over your document.")
 
 if __name__ == "__main__":
     main()
